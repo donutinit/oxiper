@@ -663,8 +663,8 @@ impl Player {
         }
         // The number, as `seed =`, shuffles the playlist before the scene's
         // seed is drawn: with another shuffle it leads somewhere else.
-        let stale = cfg.shuffle != self.cfg.shuffle
-            || (cfg.shuffle && cfg.scenes.len() != self.cfg.scenes.len());
+        let reshuffle = cfg.shuffle != self.cfg.shuffle;
+        let stale = reshuffle || (cfg.shuffle && cfg.scenes.len() != self.cfg.scenes.len());
         self.cfg = cfg;
         // Re-dressed below, with the theme.
         self.fiesta = Player::day(&self.cfg, self.set);
@@ -676,6 +676,14 @@ impl Player {
             }
             self.pos = 0;
             self.info = self.cfg.scenes[self.order[0]];
+        } else if reshuffle && self.order.len() > 1 {
+            // The same playlist in its new order, from the scene on screen.
+            let current = self.order[self.pos];
+            self.order = (0..self.cfg.scenes.len()).collect();
+            if self.cfg.shuffle {
+                self.rng.shuffle(&mut self.order);
+            }
+            self.pos = self.order.iter().position(|&i| i == current).unwrap_or(0);
         }
         if stale {
             self.seed_no = None;
@@ -1720,6 +1728,29 @@ mod tests {
         assert_eq!(slower(0.06), 0.05);
         assert_eq!(slower(0.05), 0.05);
         assert_eq!(slower(0.02), 0.02);
+    }
+
+    /// A reload that only changes `shuffle` puts the playlist in its new
+    /// order and leaves the scene on screen where it was.
+    #[test]
+    fn a_reload_of_the_shuffle_reorders_the_playlist() {
+        let cfg = |shuffle: bool| {
+            Config::from_toml(&format!(
+                "scene = 'all'\nseed = 7\nfiestas = 'none'\nshuffle = {shuffle}\n"
+            ))
+        };
+        let plain: Vec<usize> = (0..scenes::ALL.len()).collect();
+        let mut p = Player::new(cfg(true), TermColors::default(), 80, 24)
+            .ok()
+            .unwrap();
+        assert_ne!(p.order, plain);
+        for shuffle in [false, true] {
+            let on = p.info.name;
+            p.reload(cfg(shuffle)).unwrap();
+            assert_eq!(p.info.name, on);
+            assert_eq!(p.cfg.scenes[p.order[p.pos]].name, on);
+            assert_eq!(p.order == plain, !shuffle);
+        }
     }
 
     /// Every scene survives every holiday's days at odd sizes, with the
