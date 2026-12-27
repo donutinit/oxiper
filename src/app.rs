@@ -1,17 +1,17 @@
 //! The player (scene playlist + theme + options) and the interactive loop.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::color::{Color, ColorMode};
-use crate::config::{Background, Config, Override};
+use crate::config::{self, Background, Config, Override};
 use crate::eggs::{self, Eggs};
 use crate::fiesta::{Fiesta, Overlay, Setting};
 use crate::render::{BOLD, Canvas, DIM, Renderer};
 use crate::scene::{Ctx, Opts, Scene, SceneInfo};
-use crate::scenes;
+use crate::scenes::{self, hollywood::one_line};
 use crate::term::{self, Event, Key, Term};
 use crate::theme::{self, TermColors, Theme};
 
@@ -827,6 +827,20 @@ impl Reloaded {
     }
 }
 
+/// Why config.toml was refused, for the HUD: one line, the reason first (the
+/// path, the source a TOML error quotes or the list of every scene would push
+/// it off the screen).
+fn brief(path: Option<&Path>, e: String) -> String {
+    if let Some(why) = path.and_then(config::syntax_error) {
+        return one_line(format!("config: {why}"));
+    }
+    let bare = path.and_then(|p| e.strip_prefix(&format!("{}: ", p.display())));
+    one_line(match bare {
+        Some(why) => format!("config: {why}"),
+        None => e,
+    })
+}
+
 /// The real seconds a frame plays when `gap` have passed since the last one:
 /// all that the loop meant to sleep, but not a stall (a suspend, a terminal
 /// that stopped reading).
@@ -867,12 +881,12 @@ fn poll_config(player: &mut Player, ro: &RunOpts) -> Option<Result<Reloaded, Str
                         preset_warnings,
                     }));
                 }
-                Err(e) => e,
+                Err(e) => one_line(e),
             }
         }
         Err(e) => {
             player.waiting = None;
-            e
+            brief(player.cfg.path.as_deref(), e)
         }
     };
     // Keep the old config but remember the mtime so we don't retry every second.
@@ -1385,6 +1399,38 @@ mod tests {
         assert!(matches!(poll_config(&mut p, &ro), Some(Ok(_))));
         assert_eq!(p.cfg.fps, 12);
         assert!(poll_config(&mut p, &ro).is_none());
+    }
+
+    /// Why config.toml was refused fits the HUD, the reason first: not the
+    /// path, nor the several lines of a TOML error, nor every scene's name.
+    #[test]
+    fn a_refused_config_says_why_on_one_line() {
+        let path = temp_file("brief", "scene = 'neo'\nfiestas = 'none'\n");
+        let cfg = Config::load(Some(&path), &[], false).unwrap();
+        let mut p = Player::new(cfg, TermColors::default(), 80, 24)
+            .ok()
+            .unwrap();
+        let ro = RunOpts {
+            config_path: Some(path.clone()),
+            overrides: vec![],
+            saver: false,
+        };
+        for (secs, text, want) in [
+            (6_000_000, "scene = 'neo'\nfps = \n", "config: line 2: "),
+            (6_000_001, "scene = 'nee'\n", "unknown scene 'nee' "),
+            (6_000_002, "theme = 'nope'\n", "unknown theme 'nope' "),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let f = std::fs::File::options().write(true).open(&path).unwrap();
+            f.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+                .unwrap();
+            let Some(Err(why)) = poll_config(&mut p, &ro) else {
+                panic!("{text}: taken");
+            };
+            assert!(why.starts_with(want), "{why}");
+            assert!(!why.contains('\n'), "{why}");
+            assert!(why.chars().count() <= HUD_LINE, "{why}");
+        }
     }
 
     /// A reload refused for the preset it names is tried again when that

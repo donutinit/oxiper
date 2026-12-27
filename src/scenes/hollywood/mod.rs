@@ -174,6 +174,9 @@ use inocentes::Fool;
 use preset::{Preset, Round};
 use std::path::PathBuf;
 
+/// The HUD's form of an error, config.toml's too.
+pub use preset::{one_line, toml_error};
+
 pub const INFO: SceneInfo = SceneInfo {
     name: "hollywood",
     aliases: &["hacker", "technobabble"],

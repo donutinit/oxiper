@@ -96,7 +96,7 @@ const KEYS: &[Key] = &[
 
 /// One line, at most `LINE` characters: a longer one ends in `…`. Control
 /// characters (a quoted key can hold an escape sequence) become spaces.
-pub(super) fn one_line(s: String) -> String {
+pub fn one_line(s: String) -> String {
     let s: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -136,7 +136,7 @@ pub fn parse(bytes: &[u8]) -> Result<Loaded, String> {
 }
 
 /// `line N: message`, on one line.
-fn toml_error(text: &str, e: &toml::de::Error) -> String {
+pub fn toml_error(text: &str, e: &toml::de::Error) -> String {
     let msg = e.message().split_whitespace().collect::<Vec<_>>().join(" ");
     one_line(match e.span() {
         Some(span) => {

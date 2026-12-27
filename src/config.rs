@@ -175,6 +175,14 @@ pub const SAVER: &[Opt] = &[Opt {
     help: "Seconds without typing before the shell integration starts the saver",
 }];
 
+/// Why the config at `path` is not TOML, on one line (`line N: why`); None
+/// when it is, or cannot be read.
+pub fn syntax_error(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let e = text.parse::<toml::Table>().err()?;
+    Some(scenes::hollywood::toml_error(&text, &e))
+}
+
 pub fn default_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
