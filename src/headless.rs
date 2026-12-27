@@ -1,6 +1,8 @@
 //! Running scenes without a terminal: asciicast recording, snapshots and benchmarks.
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::time::Instant;
 
 use crate::app::Player;
@@ -66,7 +68,7 @@ pub fn record(
     seconds: f64,
     skip: f64,
     fps: u32,
-    out: &mut dyn Write,
+    path: &Path,
 ) -> Result<(), String> {
     let mode = cfg.color.unwrap_or(ColorMode::TrueColor);
     let (mut p, mut canvas) = player(cfg, w, h)?;
@@ -74,6 +76,8 @@ pub fn record(
     r.sync = false;
     let title = p.info.name;
     let io = |e: std::io::Error| e.to_string();
+    // Only now: a config that cannot play must not empty an earlier recording.
+    let mut out = BufWriter::new(File::create(path).map_err(io)?);
     writeln!(out, "{{\"version\": 2, \"width\": {w}, \"height\": {h}, \"title\": \"oxiper {title}\", \"env\": {{\"TERM\": \"xterm-256color\"}}}}").map_err(io)?;
     let dt = 1.0 / fps.max(1) as f32;
     let frames = (seconds * fps as f64).round() as usize;
@@ -104,7 +108,7 @@ pub fn record(
         line.push_str("\"]");
         writeln!(out, "{line}").map_err(io)?;
     }
-    Ok(())
+    out.flush().map_err(io)
 }
 
 /// Renders the scene `at` seconds in and returns it as text (or with colors).
@@ -217,6 +221,23 @@ pub fn bench(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A recording that cannot start leaves the file it would have replaced.
+    #[test]
+    fn a_refused_recording_keeps_the_old_one() {
+        let path = std::env::temp_dir().join(format!("oxiper-cast-{}.cast", std::process::id()));
+        std::fs::write(&path, "the good one").unwrap();
+        let cfg = |theme: &str| {
+            let toml = format!("scene = 'dvd'\nfiestas = 'none'\ntheme = '{theme}'\n");
+            Config::from_toml(&toml)
+        };
+        assert!(record(cfg("nope"), 20, 6, 0.1, 0.0, 30, &path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "the good one");
+        record(cfg("nord"), 20, 6, 0.1, 0.0, 30, &path).unwrap();
+        let cast = std::fs::read_to_string(&path).unwrap();
+        assert!(cast.starts_with("{\"version\": 2"), "{cast}");
+        std::fs::remove_file(&path).ok();
+    }
 
     /// `--size` takes any screen there could be and refuses the ones that
     /// would only eat the memory (65535x65535 is 64 GB of cells).

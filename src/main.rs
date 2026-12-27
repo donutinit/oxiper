@@ -457,9 +457,7 @@ fn real_main() -> Result<(), String> {
                 cfg.scenes.truncate(1);
             }
             let fps = cfg.fps;
-            let mut f = std::io::BufWriter::new(std::fs::File::create(&out).map_err(io)?);
-            headless::record(cfg, w, h, seconds, skip, fps, &mut f)?;
-            f.flush().map_err(io)?;
+            headless::record(cfg, w, h, seconds, skip, fps, &out)?;
             eprintln!("wrote {}", out.display());
             Ok(())
         }
