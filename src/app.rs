@@ -74,6 +74,33 @@ pub fn preset_problems(cfg: &Config) -> Result<Vec<String>, String> {
     scenes::hollywood::preset_check(&cfg.scene_table("hollywood"))
 }
 
+/// What `config check` has to say: about `cfg`, and about what the screensaver
+/// makes of it, with its `[saver]` section laid over the rest.
+pub fn config_problems(cfg: &Config, saver: Result<Config, String>) -> Vec<String> {
+    let of = |cfg: &Config| {
+        let mut problems = cfg.warnings.clone();
+        problems.extend(theme_problems(cfg, &TermColors::default()));
+        match preset_problems(cfg) {
+            Ok(warnings) => problems.extend(warnings),
+            Err(e) => problems.push(e),
+        }
+        problems
+    };
+    let mut problems = of(cfg);
+    let of_saver = match saver {
+        Ok(cfg) => of(&cfg),
+        Err(e) => vec![e],
+    };
+    for p in of_saver {
+        // Said already, of the whole config or of `saver.<key>` by name.
+        let named = p.replace("unknown setting '", "unknown setting 'saver.");
+        if !problems.contains(&p) && !problems.contains(&named) {
+            problems.push(format!("[saver] {p}"));
+        }
+    }
+    problems
+}
+
 /// Does this config need the terminal's 16-color palette?
 pub fn wants_palette(cfg: &Config) -> bool {
     let uses = |n: &str| {
@@ -1279,6 +1306,30 @@ mod tests {
         let empty = temp_file("start-empty", "");
         let toml = format!("scene = 'hollywood'\nfiestas = 'none'\n{}", naming(&empty));
         assert!(player(&toml).is_ok());
+    }
+
+    /// `config check` reads the config as the screensaver does, too: a typo
+    /// in `[saver]` is one only `--saver` trips over.
+    #[test]
+    fn config_check_sees_the_saver() {
+        let check = |saver: &str| {
+            let path = temp_file("check-saver", &format!("fps = 'x'\n[saver]\n{saver}\n"));
+            let load = |saver| Config::load(Some(&path), &[], saver);
+            config_problems(&load(false).unwrap(), load(true))
+        };
+        // What both runs trip over is said once.
+        assert_eq!(check("theme = 'nord'").len(), 1);
+        for (bad, want) in [
+            ("scene = 'bonsay'", "[saver] unknown scene 'bonsay'"),
+            ("theme = 'nope'", "[saver] unknown theme 'nope'"),
+            ("duration = 'x'", "[saver] 'duration' should be a number"),
+            ("idel = 3", "unknown setting 'saver.idel'"),
+        ] {
+            let problems = check(bad);
+            assert_eq!(problems.len(), 2, "{problems:?}");
+            let said = problems.iter().any(|p| p.starts_with(want));
+            assert!(said, "{problems:?}");
+        }
     }
 
     /// The bottom row of the player's next frame.

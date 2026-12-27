@@ -412,13 +412,7 @@ fn real_main() -> Result<(), String> {
             }
             ConfigCmd::Check => {
                 let cfg = load(false)?;
-                let tc = theme::TermColors::default();
-                let mut problems = cfg.warnings.clone();
-                problems.extend(app::theme_problems(&cfg, &tc));
-                match app::preset_problems(&cfg) {
-                    Ok(warnings) => problems.extend(warnings),
-                    Err(e) => problems.push(e),
-                }
+                let problems = app::config_problems(&cfg, load(true));
                 let where_ = cfg
                     .path
                     .as_ref()
