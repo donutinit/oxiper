@@ -933,13 +933,12 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
     let tc = term.query_colors(wants_palette(&cfg));
     let mode = cfg.color.unwrap_or_else(ColorMode::detect);
     let (w, h) = term.size();
-    let hud_on = cfg.hud;
     let mut player = Player::new(cfg, tc, w, h)?;
     let mut canvas = Canvas::new(w, h, player.canvas_bg());
     canvas.strict = player.cfg.strict;
     let mut renderer = Renderer::new(mode);
     let mut hud = Hud::new();
-    if hud_on
+    if player.cfg.hud
         && !ro.saver
         && player.set
         && let Some(n) = player.seed_no()
@@ -955,6 +954,8 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
     let mut dirty = true;
     // Seconds the loop meant to sleep since the last frame.
     let mut slept = 0.0;
+    // Is the HUD on the screen?
+    let mut hud_drawn = false;
     let quit = || term::QUIT.store(true, Ordering::SeqCst);
 
     while !term::QUIT.load(Ordering::SeqCst) {
@@ -975,13 +976,14 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
             dirty = true;
             if player.cycles() && player.elapsed >= player.duration() {
                 player.step_scene(1);
-                if hud_on && !ro.saver {
+                if player.cfg.hud && !ro.saver {
                     hud.show(player.label(), 2.0);
                 }
             }
         }
         let hud_visible = Instant::now() < hud.until || hud.help;
-        if dirty || hud_visible {
+        // Once more after it goes: nothing else redraws a paused scene.
+        if dirty || hud_visible || hud_drawn {
             player.frame(&mut canvas);
             hud.draw(&mut canvas, &player.theme);
             let bytes = renderer.frame(&canvas);
@@ -989,6 +991,7 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
                 break;
             }
             dirty = false;
+            hud_drawn = hud_visible;
         }
 
         if last_check.elapsed() >= Duration::from_secs(1) {
