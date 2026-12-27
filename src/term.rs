@@ -442,12 +442,19 @@ const ESC_WAIT: Duration = Duration::from_millis(50);
 /// Parses what has arrived. A lone ESC at the end is the Escape key, or the
 /// start of a sequence whose rest is still on its way (a slow link can split
 /// an arrow key in two reads, and Escape quits): `more` waits a moment for
-/// it, appends what came and says whether anything did.
+/// it, appends what came and says whether anything did. The same goes for
+/// ESC and one more byte: it is Alt and a key that would start a sequence
+/// (`ESC ]`, `ESC P`), which left in the buffer would swallow what is typed next.
 fn settle(buf: &mut Vec<u8>, out: &mut Vec<Event>, mut more: impl FnMut(&mut Vec<u8>) -> bool) {
     parse(buf, out, false);
-    while buf.as_slice() == [0x1b] {
+    while let [0x1b] | [0x1b, _] = buf.as_slice() {
         if !more(buf) {
-            parse(buf, out, true);
+            if buf.len() == 1 {
+                parse(buf, out, true);
+            } else {
+                out.push(Event::Key(Key::Other));
+                buf.clear();
+            }
             break;
         }
         parse(buf, out, false);
@@ -622,6 +629,13 @@ mod tests {
         // Nothing follows: it was the Escape key.
         assert_eq!(settled(b"\x1b", b""), [K(Key::Esc)]);
         assert_eq!(settled(b"\x1b", b"\x1b"), [K(Key::Esc), K(Key::Esc)]);
+        // ESC and a byte that starts a sequence, and nothing more: Alt and
+        // that key. It used to swallow every key after it, Ctrl-C included.
+        for key in *b"]PX_^[O" {
+            assert_eq!(settled(&[0x1b, key], b""), [K(Key::Other)], "{key}");
+        }
+        assert_eq!(settled(b"\x1b[", b"B"), [K(Key::Down)]);
+        assert_eq!(settled(b"\x1b]", b"11;rgb:0/0/0\x07"), []);
         // Whole sequences never wait.
         assert_eq!(settled(b"\x1b[D", b""), [K(Key::Left)]);
         assert_eq!(settled(b"q", b""), [K(Key::Char('q'))]);
