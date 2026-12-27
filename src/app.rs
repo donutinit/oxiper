@@ -499,6 +499,13 @@ impl Player {
         self.eggs.draw(c, &self.theme);
     }
 
+    /// A whole frame on `c`, over the background of the theme now in use.
+    pub fn frame(&mut self, c: &mut Canvas) {
+        c.set_background(self.canvas_bg());
+        c.clear();
+        self.draw(c);
+    }
+
     /// Real seconds until the scene's picture changes (see `Scene::next_change`).
     pub fn next_change(&self) -> f64 {
         if self.eggs.active() || self.fiesta.on() {
@@ -934,8 +941,7 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
         }
         let hud_visible = Instant::now() < hud.until || hud.help;
         if dirty || hud_visible {
-            canvas.clear();
-            player.draw(&mut canvas);
+            player.frame(&mut canvas);
             hud.draw(&mut canvas, &player.theme);
             let bytes = renderer.frame(&canvas);
             if !bytes.is_empty() && term.out.write_all(bytes).is_err() {
@@ -951,7 +957,6 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
                     Ok(r) => {
                         if r.bg_changed || r.mode != renderer.mode {
                             renderer.mode = r.mode;
-                            canvas.set_background(player.canvas_bg());
                             canvas.strict = player.cfg.strict;
                             renderer.invalidate();
                         }
@@ -1572,6 +1577,34 @@ mod tests {
         assert!((p.elapsed - elapsed - 10.0).abs() < 0.01);
         assert!(played(3600.0, 1.0) < 1.2);
         assert!(played(3600.0, 0.0) <= STEP);
+    }
+
+    /// `background = "theme"` is the background of the theme on screen, not
+    /// of the one oxiper started with.
+    #[test]
+    fn the_background_follows_the_theme() {
+        let mut p = player(
+            "scene = 'dvd,rain'\nfiestas = 'none'\ntheme = 'nord'\nbackground = 'theme'\n\
+             [scenes.rain]\ntheme = 'dracula'\n",
+        )
+        .ok()
+        .unwrap();
+        let mut c = Canvas::new(p.w, p.h, p.canvas_bg());
+        let mut shows = |p: &mut Player, theme: &str| {
+            let bg = Theme::builtin(theme).unwrap().bg;
+            p.frame(&mut c);
+            let n = c.cells().iter().filter(|cell| cell.bg == bg).count();
+            assert!(n > c.cells().len() / 2, "{theme}: {n} cells");
+        };
+        shows(&mut p, "nord");
+        p.step_scene(1);
+        shows(&mut p, "dracula");
+        p.step_scene(-1);
+        shows(&mut p, "nord");
+        p.step_theme(1);
+        let next = p.theme.name.clone();
+        assert_ne!(next, "nord");
+        shows(&mut p, &next);
     }
 
     /// Every scene survives every holiday's days at odd sizes, with the

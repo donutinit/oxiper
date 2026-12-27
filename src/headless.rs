@@ -89,8 +89,7 @@ pub fn record(
                 p.step_scene(1);
             }
         }
-        canvas.clear();
-        p.draw(&mut canvas);
+        p.frame(&mut canvas);
         let mut bytes = Vec::new();
         if i == 0 {
             bytes.extend_from_slice(b"\x1b[?25l\x1b[?7l");
