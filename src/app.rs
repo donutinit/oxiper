@@ -166,6 +166,9 @@ const SEED_NOS: u64 = 9999;
 /// Seconds the HUD shows a number drawn on the set.
 const SEED_SECS: f32 = 4.0;
 
+/// About the longest step, in real seconds, a scene is given at once.
+const STEP: f64 = 0.1;
+
 impl Player {
     pub fn new(cfg: Config, tc: TermColors, w: u16, h: u16) -> Result<Player, String> {
         // Validate the global theme even if the first scene brings its own,
@@ -411,6 +414,17 @@ impl Player {
         if self.eggs_on && self.cfg.egg_rate >= eggs::FORCE_RATE {
             self.eggs.start(&self.cfg.eggs, self.fiesta);
         }
+    }
+
+    /// Plays `dt` real seconds in steps of `STEP` or so. A still scene lets
+    /// the loop sleep for up to a second: its clocks and the playlist's get
+    /// all of it.
+    pub fn advance(&mut self, dt: f64) {
+        let steps = (dt / STEP).round().max(1.0);
+        for _ in 0..steps as u32 {
+            self.update((dt / steps) as f32);
+        }
+        self.elapsed += dt;
     }
 
     /// Looks at the date now and then, after `dt` real seconds, so a
@@ -806,6 +820,13 @@ impl Reloaded {
     }
 }
 
+/// The real seconds a frame plays when `gap` have passed since the last one:
+/// all that the loop meant to sleep, but not a stall (a suspend, a terminal
+/// that stopped reading).
+fn played(gap: f64, slept: f64) -> f64 {
+    gap.min(slept + STEP)
+}
+
 /// The once-a-second look at config.toml. None: unchanged. A refusal records
 /// the file's mtime, so it is not tried again until the file changes (K9),
 /// or, refused for the preset it names, until that file changes: a new
@@ -884,11 +905,12 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
     let mut paused = false;
     let mut focused = true;
     let mut dirty = true;
+    // Seconds the loop meant to sleep since the last frame.
+    let mut slept = 0.0;
     let quit = || term::QUIT.store(true, Ordering::SeqCst);
 
     while !term::QUIT.load(Ordering::SeqCst) {
         let frame_start = Instant::now();
-        let dt = (frame_start - last).as_secs_f32().min(0.1);
         let real_dt = (frame_start - last).as_secs_f64();
         last = frame_start;
         let fps = if focused {
@@ -899,10 +921,9 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
         let running = !paused && fps > 0;
 
         if running {
-            player.update(dt);
+            player.advance(played(real_dt, slept));
             player.roll_egg(real_dt, !hud.help);
             player.watch_calendar(real_dt);
-            player.elapsed += dt as f64;
             dirty = true;
             if player.cycles() && player.elapsed >= player.duration() {
                 player.step_scene(1);
@@ -961,12 +982,17 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
             if hud_visible {
                 wait = wait.min(0.25);
             }
+            slept = wait;
             frame_start + Duration::from_secs_f64(wait)
         } else {
+            slept = 0.0;
             Instant::now() + Duration::from_millis(250)
         };
+        // What a key or a reload changed waits for the next frame, no longer.
+        let next = frame_start + Duration::from_secs_f64(1.0 / player.cfg.fps as f64);
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let until = if dirty { deadline.min(next) } else { deadline };
+            let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() || term::QUIT.load(Ordering::SeqCst) {
                 break;
             }
@@ -1520,6 +1546,32 @@ mod tests {
         let long = joined("hollywood · seed 8964", &"x".repeat(80));
         assert_eq!(long.chars().count(), HUD_LINE);
         assert!(long.starts_with("hollywood · seed 8964 · x") && long.ends_with('…'));
+    }
+
+    /// A grown bonsai lets the loop sleep for a second at a time: its wait
+    /// and the playlist's clock get the whole second, not a tenth of it. A
+    /// stall that nobody planned is still not caught up.
+    #[test]
+    fn a_still_scene_keeps_real_time() {
+        let mut p = player(
+            "scene = 'bonsai,neo'\nfiestas = 'none'\n\
+             [scenes.bonsai]\nlife = 5\nstep = 0.0001\ninfinite = true\nwait = 60.0\n",
+        )
+        .ok()
+        .unwrap();
+        for _ in 0..90 {
+            p.advance(played(1.0 / 30.0, 1.0 / 30.0));
+        }
+        let (left, elapsed) = (p.next_change(), p.elapsed);
+        assert!((50.0..60.0).contains(&left), "{left}");
+        for _ in 0..10 {
+            p.advance(played(1.0, 1.0));
+        }
+        let waited = left - p.next_change();
+        assert!((waited - 10.0).abs() < 0.01, "{waited}");
+        assert!((p.elapsed - elapsed - 10.0).abs() < 0.01);
+        assert!(played(3600.0, 1.0) < 1.2);
+        assert!(played(3600.0, 0.0) <= STEP);
     }
 
     /// Every scene survives every holiday's days at odd sizes, with the
