@@ -875,6 +875,12 @@ fn played(gap: f64, slept: f64) -> f64 {
     gap.min(slept + STEP)
 }
 
+/// What the `-` key makes of the speed: it stops at 0.05, and never speeds up
+/// what the config set slower than that.
+fn slower(speed: f64) -> f64 {
+    (speed / 1.25).max(speed.min(0.05))
+}
+
 /// The once-a-second look at config.toml. None: unchanged. A refusal records
 /// the file's mtime, so it is not tried again until the file changes (K9),
 /// or, refused for the preset it names, until that file changes: a new
@@ -1109,7 +1115,7 @@ pub fn run(cfg: Config, ro: RunOpts) -> Result<(), String> {
                                 hud.show(format!("speed {:.2}×", player.cfg.speed), 1.2);
                             }
                             Key::Char('-' | '_') => {
-                                player.cfg.speed = (player.cfg.speed / 1.25).max(0.05);
+                                player.cfg.speed = slower(player.cfg.speed);
                                 hud.show(format!("speed {:.2}×", player.cfg.speed), 1.2);
                             }
                             Key::Char('0') => {
@@ -1705,6 +1711,15 @@ mod tests {
         let next = p.theme.name.clone();
         assert_ne!(next, "nord");
         shows(&mut p, &next);
+    }
+
+    /// `-` never speeds up what the config set slower than the key goes.
+    #[test]
+    fn the_minus_key_only_slows_down() {
+        assert_eq!(slower(1.0), 0.8);
+        assert_eq!(slower(0.06), 0.05);
+        assert_eq!(slower(0.05), 0.05);
+        assert_eq!(slower(0.02), 0.02);
     }
 
     /// Every scene survives every holiday's days at odd sizes, with the
