@@ -507,7 +507,7 @@ fn csi(s: &[u8]) -> Option<(usize, Option<Event>)> {
     let fin = body[end];
     let params = &body[..end];
     let ev = match fin {
-        b'A' | b'B' | b'C' | b'D' => Some(Event::Key(arrow(fin))),
+        b'A'..=b'D' => Some(Event::Key(arrow(fin))),
         b'I' if params.is_empty() => Some(Event::FocusIn),
         b'O' if params.is_empty() => Some(Event::FocusOut),
         b'M' if params.first() == Some(&b'<') => {

@@ -3072,7 +3072,7 @@ impl Meadow {
             for (rx, ch) in row.bytes().enumerate() {
                 let x = mu.ox + rx as i32;
                 let c = match ch {
-                    b'Y' | b'Z' | b'X' if (ry as i32) < mu.arch_from => continue,
+                    b'X'..=b'Z' if (ry as i32) < mu.arch_from => continue,
                     b'Y' | b'o' => CEMPASUCHIL[0],
                     b'Z' | b'O' => CEMPASUCHIL[1],
                     b'X' => CEMPASUCHIL[2],

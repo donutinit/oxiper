@@ -259,7 +259,7 @@ impl Life {
             y += f.y;
             n += 1;
         }
-        (n > 0).then(|| (x / n as f32, y / n as f32))
+        (n > 0).then_some((x / n as f32, y / n as f32))
     }
 
     pub fn bubble(&mut self, x: f32, y: f32, big: bool, phase: f32) {
