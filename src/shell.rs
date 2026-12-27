@@ -260,7 +260,9 @@ pub fn idle_watch(
                 continue;
             }
         } else if takeover {
-            take_over(pid, &tty, saver)?;
+            // A saver that cannot start (a config with a typo in it) is not
+            // the end of the watcher, which lives as long as its shell.
+            let _ = take_over(pid, &tty, saver);
         } else {
             unsafe {
                 libc::kill(pid, libc::SIGUSR1);
